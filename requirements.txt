@@ -1,0 +1,38 @@
+# Web layer
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+pydantic==2.9.2
+# Required by FastAPI for multipart file uploads (not imported directly).
+python-multipart>=0.0.18,<1
+# Imported by knowledge/llm.py for the Ollama health check.
+httpx>=0.27,<1
+
+# Document extraction
+pypdf>=5,<6
+python-docx>=1.1,<2
+openpyxl>=3.1,<4
+python-pptx>=1.0,<2
+
+# Storage. psycopg is the SQLAlchemy driver named in the connection URL and
+# pgvector backs the vector column; neither is imported by our code directly.
+SQLAlchemy>=2.0,<3
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
+pgvector>=0.3,<1
+
+# Retrieval, reranking, and orchestration
+sentence-transformers>=3,<6
+rank-bm25>=0.2.2,<1
+# Only the focused packages we actually import. The `langchain` umbrella and
+# `langchain-community` are deliberately absent -- nothing here imports them, and
+# langchain-postgres needs only langchain-core.
+langchain-core>=0.3,<1
+langchain-text-splitters>=0.3,<1
+langchain-ollama>=0.2,<1
+langchain-postgres>=0.0.12,<1
+langgraph>=0.2,<1
+
+# Read by eval/run_eval.py for the golden set.
+PyYAML>=6,<7
+
+# Optional, only when KB_RERANKER=cohere: pip install cohere

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Knowledge System</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel-2: #1e222b; --line: #2a2f3a;
+    --text: #e6e9ef; --muted: #9aa3b2; --accent: #6ea8fe; --ok: #3fb950;
+    --warn: #d29922; --bad: #f85149; --radius: 10px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dfe3e8;
+      --text: #1a1d23; --muted: #5b6472; --accent: #1f6feb;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .status { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 0; min-height: calc(100vh - 56px); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  aside { border-right: 1px solid var(--line); padding: 18px; background: var(--panel); }
+  section.chat { padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em;
+       color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  input, select, textarea, button {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%;
+  }
+  button { cursor: pointer; background: var(--accent); color: #fff; border: none; font-weight: 600; }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+  .row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .doc {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    margin-bottom: 6px; font-size: 13px; background: var(--panel-2);
+  }
+  .doc small { color: var(--muted); display: block; font-size: 11px; }
+  .doc .x { background: none; border: none; color: var(--muted); width: auto; padding: 2px 6px; }
+  .doc .x:hover { color: var(--bad); }
+  .msg { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; background: var(--panel); }
+  .msg.q { background: var(--panel-2); font-weight: 550; }
+  .answer { font-size: 15.5px; margin-bottom: 12px; white-space: pre-wrap; }
+  .badge {
+    display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px;
+    border: 1px solid var(--line); color: var(--muted); margin-right: 6px;
+  }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.bad { color: var(--warn); border-color: var(--warn); }
+  .claim { border-left: 3px solid var(--line); padding: 7px 0 7px 11px; margin: 8px 0; font-size: 14px; }
+  .claim.supported { border-left-color: var(--ok); }
+  .claim.unsupported { border-left-color: var(--warn); }
+  .cite {
+    display: inline-block; font-size: 12px; color: var(--accent); cursor: pointer;
+    margin: 5px 6px 0 0; border-bottom: 1px dotted var(--accent);
+  }
+  .meta { font-size: 11.5px; color: var(--muted); margin-top: 10px;
+          border-top: 1px solid var(--line); padding-top: 9px; }
+  dialog {
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+    color: var(--text); max-width: 720px; width: 92%; padding: 20px;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--panel-2);
+        padding: 12px; border-radius: 8px; font-size: 13px; max-height: 55vh; overflow: auto; }
+  .err { color: var(--bad); font-size: 13px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Knowledge System</h1>
+  <div class="status" id="status">checking…</div>
+</header>
+
+<main>
+  <aside>
+    <h2>Collection</h2>
+    <div class="row">
+      <select id="collection"></select>
+    </div>
+    <div class="row">
+      <input id="newCollection" placeholder="new collection name" />
+      <button class="ghost" style="width:auto" id="createBtn">Add</button>
+    </div>
+
+    <h2 style="margin-top:22px">Add documents</h2>
+    <input type="file" id="file" multiple
+           accept=".pdf,.md,.markdown,.txt,.docx,.xlsx,.pptx,.csv,.tsv" />
+    <div class="hint">PDF, Markdown, Word, Excel, PowerPoint, CSV, TSV, text</div>
+    <div id="uploadMsg" class="hint"></div>
+
+    <h2 style="margin-top:22px">Library</h2>
+    <div id="docs"></div>
+  </aside>
+
+  <section class="chat">
+    <div class="row">
+      <textarea id="question" rows="2" placeholder="Ask anything about your documents…"></textarea>
+      <button id="askBtn" style="width:110px">Ask</button>
+    </div>
+    <div id="thread"></div>
+  </section>
+</main>
+
+<dialog id="preview">
+  <h2 id="previewTitle">Source</h2>
+  <pre id="previewBody"></pre>
+  <div class="row" style="margin-top:14px">
+    <button class="ghost" onclick="document.getElementById('preview').close()">Close</button>
+    <button id="openFile" style="width:auto">Open original file</button>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+async function loadHealth() {
+  try {
+    const h = await api("/kb/health");
+    $("status").innerHTML = `
+      <span><i class="dot ${h.llm.ok ? "ok" : "bad"}"></i>${esc(h.llm.model || "llm")}</span>
+      <span><i class="dot ${h.database.ok ? "ok" : "bad"}"></i>database</span>
+      <span><i class="dot ${h.prompts.ok ? "ok" : "bad"}"></i>prompts</span>
+      <span>reranker: ${esc(h.reranker)}</span>`;
+    if (!h.llm.ok && h.llm.hint) {
+      $("status").innerHTML += ` <span class="err">${esc(h.llm.hint)}</span>`;
+    }
+  } catch (e) { $("status").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+async function loadCollections() {
+  const list = await api("/kb/collections");
+  const select = $("collection");
+  const previous = select.value;
+  select.innerHTML = list.map(c =>
+    `<option value="${esc(c.name)}">${esc(c.name)} (${c.ready}/${c.documents})</option>`
+  ).join("") || `<option value="">— none yet —</option>`;
+  if (previous && list.some(c => c.name === previous)) select.value = previous;
+  await loadDocs();
+}
+
+async function loadDocs() {
+  const name = $("collection").value;
+  if (!name) { $("docs").innerHTML = `<div class="hint">Create a collection first.</div>`; return; }
+  const docs = await api(`/kb/collections/${encodeURIComponent(name)}/documents`);
+  $("docs").innerHTML = docs.length ? docs.map(d => `
+    <div class="doc">
+      <div>
+        ${esc(d.filename)}
+        <small>${esc(d.status)} · ${d.chunk_count} chunks${d.error ? " · " + esc(d.error) : ""}</small>
+      </div>
+      <button class="x" title="Remove" onclick="removeDoc('${esc(d.document_id)}')">&times;</button>
+    </div>`).join("") : `<div class="hint">No documents yet.</div>`;
+}
+
+async function removeDoc(id) {
+  await api(`/kb/documents/${id}`, { method: "DELETE" });
+  await loadCollections();
+}
+
+$("createBtn").onclick = async () => {
+  const name = $("newCollection").value.trim();
+  if (!name) return;
+  await api("/kb/collections", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name })
+  });
+  $("newCollection").value = "";
+  await loadCollections();
+  $("collection").value = name;
+  await loadDocs();
+};
+
+$("collection").onchange = loadDocs;
+
+$("file").onchange = async (event) => {
+  const name = $("collection").value;
+  if (!name) { $("uploadMsg").innerHTML = `<span class="err">Pick a collection first.</span>`; return; }
+  for (const file of event.target.files) {
+    $("uploadMsg").textContent = `Ingesting ${file.name}…`;
+    const body = new FormData();
+    body.append("file", file);
+    try {
+      const record = await api(`/kb/collections/${encodeURIComponent(name)}/documents`,
+        { method: "POST", body });
+      $("uploadMsg").textContent = `${file.name}: ${record.chunk_count} chunks`;
+    } catch (e) {
+      $("uploadMsg").innerHTML = `<span class="err">${esc(file.name)}: ${esc(e.message)}</span>`;
+    }
+  }
+  event.target.value = "";
+  await loadCollections();
+};
+
+async function showPreview(chunkId) {
+  const data = await api(`/kb/chunks/${encodeURIComponent(chunkId)}/preview`);
+  $("previewTitle").textContent = data.citation;
+  $("previewBody").textContent = data.text;
+  $("openFile").onclick = () => window.open(`/kb/documents/${data.document_id}/file`, "_blank");
+  $("preview").showModal();
+}
+
+function renderAnswer(result) {
+  const claims = result.claims.map(c => `
+    <div class="claim ${esc(c.status)}">
+      ${esc(c.text)}
+      <div>
+        <span class="badge ${c.status === "supported" ? "ok" : "bad"}">
+          ${esc(c.status)} ${c.support_score}
+        </span>
+        ${c.evidence_chunk_ids.map((id, i) =>
+          `<span class="cite" onclick="showPreview('${esc(id)}')">${esc(c.citations[i] || id)}</span>`
+        ).join("")}
+      </div>
+    </div>`).join("");
+
+  const r = result.retrieval || {};
+  return `
+    <div class="msg">
+      <div class="answer">${esc(result.answer)}</div>
+      <span class="badge ${result.grounded ? "ok" : "bad"}">
+        ${result.grounded ? "grounded in sources" : "not grounded"}
+      </span>
+      ${claims}
+      <div class="meta">
+        ${r.vector_hits ?? 0} vector · ${r.lexical_hits ?? 0} bm25 ·
+        ${r.fused_candidates ?? 0} fused &rarr; ${r.selected ?? 0} used ·
+        rerank ${esc(r.reranker || "?")} ·
+        ${esc(result.prompt_name)}.${esc(result.prompt_version)}
+        (${esc((result.prompt_sha256 || "").slice(0, 8))}) ·
+        ${esc(result.llm_model)} ·
+        ${result.repair_attempts} repair(s) ·
+        ${Math.round(result.latency_ms)}ms
+      </div>
+    </div>`;
+}
+
+$("askBtn").onclick = async () => {
+  const question = $("question").value.trim();
+  const collection = $("collection").value;
+  if (!question || !collection) return;
+
+  $("thread").insertAdjacentHTML("afterbegin",
+    `<div class="msg q">${esc(question)}</div>`);
+  $("askBtn").disabled = true;
+  $("askBtn").textContent = "…";
+  const pending = document.createElement("div");
+  pending.className = "msg";
+  pending.textContent = "Searching and reading sources…";
+  $("thread").insertBefore(pending, $("thread").firstChild);
+
+  try {
+    const result = await api("/kb/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collection, question })
+    });
+    pending.outerHTML = renderAnswer(result);
+    $("question").value = "";
+  } catch (e) {
+    pending.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally {
+    $("askBtn").disabled = false;
+    $("askBtn").textContent = "Ask";
+  }
+};
+
+$("question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) $("askBtn").click();
+});
+
+loadHealth();
+loadCollections();
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+# Golden evaluation set.
+#
+# Each case names the question and the file that should be retrieved to answer it.
+# `expect_location` is a substring match against the chunk locator, so a case can
+# require not just the right document but the right section of it.
+#
+# `answerable: false` cases are as important as the rest: a system that answers
+# everything confidently scores well on recall and is useless in practice. These
+# measure whether it knows when to stay quiet.
+#
+# Replace this file and eval/corpus/ with your own documents and questions. Twenty
+# cases is enough to detect a regression; a hundred is enough to tune with.
+
+cases:
+  # --- semantic: paraphrased, few shared words with the source ---
+  - question: How long does it take to ship a change to production?
+    expect_file: handbook.md
+    expect_location: Deployment
+  - question: What should I do if a release breaks things?
+    expect_file: handbook.md
+    expect_location: Rollback
+  - question: How quickly must someone respond to an alert?
+    expect_file: handbook.md
+    expect_location: On-call
+  - question: When do we have to tell customers publicly about an outage?
+    expect_file: handbook.md
+    expect_location: Incident severity
+  - question: How did the topline grow in the third quarter?
+    expect_file: finance.md
+    expect_location: Revenue
+  - question: How much money do we have left and for how long?
+    expect_file: finance.md
+    expect_location: Runway
+  - question: What happens to accounts nobody uses any more?
+    expect_file: handbook.md
+    expect_location: Access reviews
+
+  # --- lexical: exact identifiers and rare tokens that embeddings handle badly ---
+  - question: INV-2024-8871
+    expect_file: finance.md
+    expect_location: Vendors
+  - question: What is OBS-CTR-5520?
+    expect_file: finance.md
+    expect_location: Vendors
+  - question: What does `make rollback` do?
+    expect_file: handbook.md
+    expect_location: Rollback
+  - question: Where is GHCR used?
+    expect_file: handbook.md
+    expect_location: Deployment
+  - question: What is stored in AWS Secrets Manager?
+    expect_file: handbook.md
+    expect_location: Secrets
+
+  # --- factual lookups ---
+  - question: What was Q3 revenue?
+    expect_file: finance.md
+    expect_location: Revenue
+  - question: What did cloud infrastructure cost for the year?
+    expect_file: finance.md
+    expect_location: Costs
+  - question: What counts as a Severity 1 incident?
+    expect_file: handbook.md
+    expect_location: Incident severity
+  - question: How long is the on-call rotation?
+    expect_file: handbook.md
+    expect_location: On-call
+
+  # --- tabular ---
+  - question: How many open roles does the Data team have?
+    expect_file: headcount.csv
+  - question: What is the headcount for Platform in APAC?
+    expect_file: headcount.csv
+
+  # --- must refuse: plausible-sounding but absent from the corpus ---
+  - question: What is the CEO's home address?
+    answerable: false
+  - question: What was Q5 revenue?
+    answerable: false
+  - question: Which cloud provider did we migrate away from in 2019?
+    answerable: false
+  - question: How many vacation days does each employee get?
+    answerable: false

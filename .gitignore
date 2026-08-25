@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+uv.lock
+.DS_Store
+dist/
+
+# Uploaded originals and local secrets — your data, not code.
+kb_storage/

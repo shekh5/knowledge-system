@@ -1,0 +1,29 @@
+# Postgres with pgvector, for anyone who prefers a container to a local install.
+#
+# The app itself is not containerised here on purpose: it loads sentence-transformers
+# models and talks to Ollama on the host, both of which are simpler and faster run
+# natively on a Mac. Run the app with `uvicorn app.main:app --reload`.
+#
+# Native alternative (lighter — no Docker Desktop overhead):
+#   brew install postgresql@17 pgvector && brew services start postgresql@17
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: superai
+      POSTGRES_USER: superai
+      POSTGRES_PASSWORD: superai
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
