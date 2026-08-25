@@ -25,7 +25,7 @@ import uuid
 
 from langgraph.graph import END, StateGraph
 
-from ..citations import describe_failure, verify
+from ..citations import describe_failure, is_template_echo, verify
 from ..config import settings
 from ..llm import condense_question, generate_answer
 from ..prompts import load_prompt
@@ -144,6 +144,18 @@ def enforce_node(state: GraphState) -> dict:
             "evidence": [],
             "problem": state.get("generation_error")
             or "the model did not return a usable JSON object",
+        }
+
+    # The model copied the output template instead of filling it in. Repairing is
+    # right here: the passages may well contain the answer, it just did not write one.
+    if is_template_echo(answer.answer):
+        return {
+            "claims": [],
+            "evidence": [],
+            "problem": (
+                "Your reply repeated the instructions instead of answering. Write the "
+                "actual answer in `answer`, and state each fact in full in `claims`."
+            ),
         }
 
     # An explicit "not in the documents" reply is a correct outcome, not a failure.

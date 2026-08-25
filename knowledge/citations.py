@@ -93,6 +93,40 @@ def _invented_facts(claim_text: str, passages: list[dict]) -> set[str]:
     return invented
 
 
+# Text lifted straight from the prompt's own instructions. A small model handed a
+# large, awkward passage sometimes copies the output template instead of filling it
+# in -- one real spreadsheet question came back as answer "..." with the claim
+# "one atomic fact", and the deterministic assigner then matched that filler to a
+# table at 0.787 similarity and called it supported. Prompt wording alone is not a
+# sufficient defence, so echoes are rejected outright.
+_TEMPLATE_ECHOES = frozenset(
+    {
+        "",
+        "...",
+        "…",
+        "one atomic fact",
+        "one factual claim",
+        "the self-contained question",
+        "your actual reply",
+        "answer",
+        "claim",
+        "text",
+        "string",
+        "n/a",
+    }
+)
+
+
+def is_template_echo(text: str) -> bool:
+    """True when a claim is the prompt's placeholder rather than a real statement."""
+    cleaned = (text or "").strip().strip('"\'').rstrip(".").strip().lower()
+    # Deliberately an exact-match list, not a length or similarity heuristic. An
+    # earlier version also rejected anything under 8 characters and that cost real
+    # answers -- "Weekly." is a perfectly good claim. Only reject what is provably
+    # the prompt's own wording.
+    return cleaned in _TEMPLATE_ECHOES or set(cleaned) <= {".", "…", " "}
+
+
 def _cosine(left: list[float], right: list[float]) -> float:
     """Cosine similarity. Vectors from ``LocalEmbeddings`` are already normalized,
     so this is effectively a dot product, but we normalize anyway to stay correct if
@@ -116,7 +150,11 @@ def verify(
         return [], []
 
     by_id = {passage["chunk_id"]: passage for passage in passages}
-    claims = [claim for claim in answer.claims if (claim.text or "").strip()]
+    claims = [
+        claim
+        for claim in answer.claims
+        if (claim.text or "").strip() and not is_template_echo(claim.text)
+    ]
     if not claims:
         return [], []
 

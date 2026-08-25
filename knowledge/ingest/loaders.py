@@ -220,43 +220,133 @@ def _load_docx(data: bytes) -> Extraction:
     return Extraction("docx", "block", len(blocks), units)
 
 
+def _trim(values: list[str]) -> list[str]:
+    """Drop trailing empty cells, keeping interior ones.
+
+    Interior blanks are positional information -- in ``A |  | C`` the middle column
+    really is empty for that row, and dropping it would silently shift every value
+    after it into the wrong column. Trailing blanks carry nothing.
+    """
+    last = -1
+    for index, value in enumerate(values):
+        if value:
+            last = index
+    return values[: last + 1]
+
+
+# Rows scanned when looking for the real header. Spreadsheets often open with a
+# title banner, sometimes a subtitle, before the column names.
+_HEADER_SCAN = 5
+
+
+def _pick_header(rows: list[list[str]]) -> int:
+    """Index of the most likely header row among the first few.
+
+    Real files rarely put column names on row 1. This one opens with
+    ``CV STP - Broker New Grid`` as a single merged banner, and the actual header
+    ``RTO State | RTO Division | ...`` is on row 2. Taking row 1 blindly meant every
+    chunk repeated the banner and lost the column names -- so a passage about a rate
+    no longer said which column the number came from.
+
+    Heuristic: among the first few rows, the header is the one filling the most
+    columns; earliest wins ties. A banner spans one or two cells, a header spans all
+    of them.
+    """
+    best_index, best_filled = 0, -1
+    for index, row in enumerate(rows[:_HEADER_SCAN]):
+        filled = sum(1 for value in row if value)
+        if filled > best_filled:
+            best_index, best_filled = index, filled
+    return best_index
+
+
 def _load_xlsx(data: bytes) -> Extraction:
+    """Extract each sheet as batches of rows, trimmed to their real width.
+
+    Excel reports a *used range*, not a data range, and stray formatting routinely
+    pushes that to column XFD (16,384). ``iter_rows`` then yields 16,384 cells for a
+    row holding eleven values. Joining those blindly emitted about 49 KB of ``" | "``
+    separators per row: one real 302 KB workbook expanded to 10.8 MB of text, 99.2%
+    of it padding, and tripped the extraction safety limit.
+
+    So every row is trimmed to its last non-empty cell, and rows in a batch are
+    aligned to the widest among them so columns still line up under the header.
+    """
     try:
         workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:
         raise LoaderError(f"unable to parse XLSX: {exc}") from exc
 
     units = []
+
+    def render(header: list[str], rows: list[list[str]], title: str = "") -> str:
+        width = max((len(row) for row in [header, *rows] if row), default=0)
+        lines = [
+            " | ".join((row + [""] * width)[:width]) for row in [header, *rows] if row
+        ]
+        return ("\n".join([title, *lines]) if title else "\n".join(lines))
+
     try:
         for sheet in workbook.worksheets:
-            header_line = ""
-            batch: list[str] = []
+            header: list[str] = []
+            title = ""
+            lead: list[tuple[int, list[str]]] = []   # rows seen before the header
+            batch: list[list[str]] = []
             batch_start = 1
             for number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
-                values = [_cell(value).strip() for value in row]
-                if not any(values):
+                values = _trim([_cell(value).strip() for value in row])
+                if not values:
                     continue
-                line = " | ".join(values)
-                if not header_line:
-                    header_line = line
-                    continue
+
+                if not header:
+                    lead.append((number, values))
+                    if len(lead) < _HEADER_SCAN:
+                        continue
+                    chosen = _pick_header([values for _, values in lead])
+                    # Anything above the header is a banner: keep it once as context
+                    # rather than repeating it as though it were column names.
+                    title = " ".join(
+                        " ".join(v for v in vals if v) for _, vals in lead[:chosen]
+                    ).strip()
+                    header = lead[chosen][1]
+                    for row_number, vals in lead[chosen + 1 :]:
+                        if not batch:
+                            batch_start = row_number
+                        batch.append(vals)
+                    lead = []
+                    if len(batch) < _ROW_BATCH:
+                        continue
+                    number = batch_start + len(batch) - 1
+
                 if not batch:
                     batch_start = number
-                batch.append(line)
+                batch.append(values)
                 if len(batch) == _ROW_BATCH:
                     units.append(
                         Unit(
                             location=f'sheet "{sheet.title}", rows {batch_start}-{number}',
-                            text=f"{header_line}\n" + "\n".join(batch),
+                            text=render(header, batch, title),
                         )
                     )
                     batch = []
+            # A short sheet can end before the header scan window filled up.
+            if lead and not header:
+                chosen = _pick_header([values for _, values in lead])
+                title = " ".join(
+                    " ".join(v for v in vals if v) for _, vals in lead[:chosen]
+                ).strip()
+                header = lead[chosen][1]
+                for row_number, vals in lead[chosen + 1 :]:
+                    if not batch:
+                        batch_start = row_number
+                    batch.append(vals)
+
             if batch:
                 end = batch_start + len(batch) - 1
                 units.append(
                     Unit(
                         location=f'sheet "{sheet.title}", rows {batch_start}-{end}',
-                        text=f"{header_line}\n" + "\n".join(batch),
+                        text=render(header, batch, title),
                     )
                 )
         return Extraction("xlsx", "sheet", len(workbook.sheetnames), units)

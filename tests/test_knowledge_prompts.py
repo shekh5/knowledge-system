@@ -50,11 +50,40 @@ def test_render_rejects_unfilled_placeholders():
         prompt.render(question="only one of the two")
 
 
-def test_render_does_not_break_on_json_braces():
-    """Prompts contain JSON examples; str.format would choke on them."""
-    prompt = load_prompt("answer")
-    rendered = prompt.render(question="q", context="c")
-    assert '{"answer"' in rendered
+def test_render_does_not_break_on_json_braces(tmp_path, monkeypatch):
+    """Prompt bodies contain stray braces -- backticked JSON keys, code samples --
+    and str.format would treat each as a field and raise. Substitution is {{...}}."""
+    from knowledge.prompts import registry
+
+    versions = tmp_path / "versions"
+    versions.mkdir()
+    (versions / "braces.v1.md").write_text(
+        'Set {"answer": "x"} and {not_a_field}. Question: {{question}}'
+    )
+    monkeypatch.setattr(registry, "VERSIONS_DIR", versions)
+    monkeypatch.setattr(registry, "LOCK_PATH", tmp_path / "lock.json")
+    registry.write_lock()
+
+    rendered = registry.load_prompt("braces").render(question="q")
+    assert '{"answer": "x"}' in rendered
+    assert "{not_a_field}" in rendered
+    assert rendered.endswith("Question: q")
+
+
+def test_the_prompt_example_is_kept_deliberately():
+    """The output skeleton stays, and that is a measured decision, not an oversight.
+
+    The model does occasionally copy it verbatim -- one spreadsheet question came back
+    as answer "..." with the claim "one atomic fact". Removing the example (answer.v3)
+    fixed that echo and cost far more than it saved: grounded answers fell 17/18 -> 13/18
+    and repair attempts rose 0 -> 29, because a small model needs the concrete shape.
+
+    So the example stays and the rare echo is caught by knowledge.citations.is_template_echo,
+    which routes it to a repair instead. If this assertion ever fails, re-run
+    `python eval/run_eval.py --answers` before assuming removal is an improvement.
+    """
+    text = load_prompt("answer").text
+    assert "one atomic fact" in text
 
 
 def test_unknown_prompt_is_an_error():

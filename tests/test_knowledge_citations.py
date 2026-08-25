@@ -279,3 +279,55 @@ def test_verify_still_accepts_a_truthful_numeric_claim(monkeypatch):
     )
     claims, _ = citations.verify(answer, _revenue_passages())
     assert claims[0].status == "supported"
+
+
+# --- template echo --------------------------------------------------------
+#
+# Measured failure: asked about a large numeric spreadsheet, qwen3:4b returned the
+# prompt's own output skeleton -- answer "..." with the claim "one atomic fact".
+# The deterministic assigner then matched that filler to a table passage at 0.787
+# similarity, cleared the 0.70 threshold, and the API reported grounded: True with a
+# citation. A confidently cited meaningless answer is the exact failure citations
+# exist to prevent, so echoes are rejected before scoring.
+
+
+def test_placeholder_claims_are_recognised():
+    from knowledge.citations import is_template_echo
+
+    for placeholder in ["one atomic fact", "...", "…", "", "   ", '"..."', "N/A", "text"]:
+        assert is_template_echo(placeholder), placeholder
+
+
+def test_real_claims_are_not_flagged():
+    from knowledge.citations import is_template_echo
+
+    for real in [
+        "Q3 revenue was 4.2 million USD",
+        "On-call rotates weekly.",
+        "The ANANTAPUR rate is 0.17169426603950372",
+    ]:
+        assert not is_template_echo(real), real
+
+
+def test_template_claims_never_reach_verification():
+    answer = Answer(
+        answer="...",
+        claims=[Claim(text="one atomic fact", evidence_chunk_ids=["doc1:c1"])],
+    )
+    claims, evidence = citations.verify(answer, _passages())
+    assert claims == []
+    assert evidence == []
+
+
+def test_echoed_answer_prose_triggers_a_repair():
+    """The prose can be an echo even when claims look plausible; the graph must not
+    finalise it as an answer."""
+    from knowledge.graph.build import enforce_node
+
+    state = {
+        "answer": Answer(answer="...", claims=[Claim(text="Q3 revenue was 4.2 million")]),
+        "passages": _passages(),
+    }
+    result = enforce_node(state)
+    assert result["claims"] == []
+    assert "repeated the instructions" in result["problem"]

@@ -104,7 +104,14 @@ def ingest(
 
         extraction = load(name, data)
         if extraction.extracted_chars > settings.max_extracted_chars:
-            raise LoaderError("extracted text exceeds the configured safety limit")
+            raise LoaderError(
+                f"extracted {extraction.extracted_chars:,} characters of text from a "
+                f"{len(data) // 1024:,} KB file, over the "
+                f"{settings.max_extracted_chars:,} limit. Raise KB_MAX_EXTRACTED_CHARS "
+                f"if the document really is this large; a big expansion from a small "
+                f"file usually means the source has far more rows or columns than it "
+                f"appears to."
+            )
 
         chunks = split(
             extraction,
