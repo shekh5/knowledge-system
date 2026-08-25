@@ -81,6 +81,12 @@ def invalidate(collection_id: str) -> None:
         _indexes.pop(collection_id, None)
 
 
+def invalidate_all_collections() -> None:
+    """Drop every cached index. Used after a reindex rewrites the whole corpus."""
+    with _lock:
+        _indexes.clear()
+
+
 def _build(collection_id: str) -> _Index | None:
     """Read every ready chunk in the collection and build the BM25 index."""
     with db_session() as session:

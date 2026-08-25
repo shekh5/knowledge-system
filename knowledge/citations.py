@@ -164,7 +164,14 @@ def verify(
     passage_vectors = embeddings.embed_documents(
         [passage["text"] for passage in passages]
     )
-    claim_vectors = embeddings.embed_queries([claim.text for claim in claims])
+    # Through the injected backend, not a module-level helper: tests stub
+    # get_embeddings, and a helper import would bypass the stub and hit the network.
+    claim_texts = [claim.text for claim in claims]
+    claim_vectors = (
+        embeddings.embed_queries(claim_texts)
+        if hasattr(embeddings, "embed_queries")
+        else [embeddings.embed_query(text) for text in claim_texts]
+    )
     vector_by_id = {
         passage["chunk_id"]: vector
         for passage, vector in zip(passages, passage_vectors)

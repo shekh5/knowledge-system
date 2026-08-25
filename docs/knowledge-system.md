@@ -490,3 +490,117 @@ rerank score, and — for anything cut — whether it lost to `rerank`, `top_k`,
 Watching a passage the reranker promoted from fusion rank 9 into the final six, while
 rank 4 was dropped, tells you more about what the cross-encoder is doing than any
 aggregate number.
+
+---
+
+## 12. Moving to hosted free tiers, and what the APIs actually do
+
+Generation moved to **Ollama Cloud** (`gpt-oss:120b`) and embeddings to **Google Gemini**
+(`gemini-embedding-001`), both free tiers. Everything below was measured against the
+live APIs, because on four points the documentation was silent or wrong.
+
+### The result
+
+| | Hosted | Local (`qwen3:4b` + e5) |
+|---|---|---|
+| recall@6 | 100% | 100% |
+| answerable grounded | 17/18 | 17/18 |
+| correct refusals | 4/4 | 4/4 |
+| citation support | 96% | 100% |
+| repair attempts | 2 | 0 |
+| median end-to-end | **4.4 s** | 10.6 s |
+
+Same grounding, same refusal discipline, 2.4× faster.
+
+### Schema enforcement is a model-size dependency, not an absolute one
+
+Section 11 concluded that this model "narrates unless a schema stops it", and built the
+pipeline around passing a JSON schema to Ollama as `format`. Then Ollama Cloud turned
+out to **ignore `format` entirely** — the schema form *and* plain `format="json"`,
+confirmed with the raw `ollama` client so it is the API and not LangChain.
+
+That should have been fatal. It was not, and the reason is worth keeping:
+
+```
+qwen3:4b   without schema -> narrates, never emits JSON        (section 11)
+gpt-oss:120b without schema -> valid, correctly shaped JSON 3/3
+```
+
+The rule is not "small models need schemas, large ones do not" so much as **the weaker
+the model, the more of the contract you must enforce mechanically rather than ask for**.
+A 4B model needs the shape imposed; a 120B model honours an example in the prompt. This
+also retroactively justifies keeping that example: `answer.v3` deleted it and cost
+4 answers out of 18 (section 11), and on the cloud path it is now the *only* thing
+specifying the shape.
+
+The schema is still sent when running locally, where it is honoured. `answer_format()`
+in `knowledge/llm.py` decides per host.
+
+### Two API behaviours that contradict their documentation
+
+**`output_dimensionality` is silently ignored.** Gemini's docs describe it as the way to
+get 768-dimensional vectors. Through langchain-google-genai 2.1.12 the response is 3072
+dimensions whether you pass it or not — no error, no warning. Since
+`gemini-embedding-001` is Matryoshka-trained, a leading slice is a valid smaller
+embedding, so `GeminiEmbeddings._fit` truncates to 768 and **renormalises**. The
+renormalise is the part that would be easy to miss: a truncated unit vector is no longer
+unit length, and `knowledge/citations.py` computes cosine as a plain dot product, so
+every support score would have been quietly wrong rather than visibly broken.
+Truncation also measured *better* discrimination than the full 3072 (spread 0.045 vs
+0.036).
+
+**The free model list is mostly not free.** Of the 16 models listed as cloud models,
+`qwen3.5` and `deepseek-v4-flash` return *"this model requires a subscription"*,
+`mistral-large-3` 404s. `gpt-oss:120b` and `gemma4` work.
+
+### A correction to an earlier assumption
+
+While planning this I asserted that 3072-dimensional vectors would "silently degrade
+searches to a sequential scan", because pgvector refuses an HNSW index above 2000
+dimensions — which is true, and reproducible:
+
+```
+ERROR: column cannot have more than 2000 dimensions for hnsw index
+```
+
+But checking the actual table showed **LangChain's PGVector never creates a vector index
+at all** — only a btree on `id` and a GIN on the metadata. Searches were *always*
+sequential scans, including with the 384-dimensional local model. The limit was never
+binding.
+
+Truncating to 768 still earns its place — a quarter of the storage, better measured
+discrimination, and it makes adding an HNSW index possible later — but the reason
+originally given for it was wrong. At this corpus size a sequential scan is
+imperceptible; at a hundred thousand chunks it will not be, and that is the point at
+which adding the index becomes worth doing.
+
+### Rate limits are per-minute, so slow down rather than fail
+
+Ingesting the 75-chunk spreadsheet returned `429 You exceeded your current quota`
+partway through, leaving the document half-indexed and marked `failed`. The limit resets
+within a minute, so `GeminiEmbeddings._call` batches and retries with exponential
+backoff. The same reindex then completed all 7 documents.
+
+Ollama Cloud's free tier is metered by **GPU time**, not tokens, with session limits
+resetting roughly every 5 hours and no published numbers. There is nothing to plan
+against, which is the main argument for keeping the local path working.
+
+### Switching embedding models invalidates the index
+
+Vectors from two models are not comparable, and a mixed index returns confident nonsense
+rather than an error. `python -m knowledge.reindex` drops the vector tables and rebuilds
+from the originals kept on disk. Chunk ids are deterministic, so citations recorded in
+stored conversations still resolve afterwards.
+
+The support threshold survives the switch, which was not obvious in advance. Gemini
+scores *questions* against passages much lower than e5 does (0.57–0.61, barely
+discriminating), but `citations.py` scores **claims**, which are declarative and close
+to passage wording:
+
+```
+true  claims  0.765 - 0.817   PASS at 0.70
+false claims  0.542 - 0.572   fail
+```
+
+A comfortable margin either side of the existing 0.70. Had the pipeline scored questions
+rather than claims, this switch would have silently marked everything unsupported.

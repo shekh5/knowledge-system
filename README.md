@@ -4,8 +4,9 @@ A personal knowledge base you can actually trust. Drop in Markdown, PDF, Word, E
 PowerPoint, or CSV files, ask questions in plain language, and get answers where every
 claim is backed by a citation that resolves to the exact passage it came from.
 
-**Everything runs locally.** No API keys, no per-query cost, nothing leaves your
-machine.
+**Runs on free hosted tiers by default** — Ollama Cloud for generation, Google Gemini
+for embeddings. Both are genuinely free (not trial credits). It also runs fully local
+with no keys and no network: see [Running local](#running-local).
 
 - **Hybrid retrieval** — real Okapi BM25 for exact terms, pgvector for meaning, merged
   with Reciprocal Rank Fusion
@@ -23,10 +24,9 @@ component, why it was built that way, and what the numbers actually came out as.
 ## Quick start
 
 ```bash
-# 1. Ollama — the local model
-brew install ollama
-ollama serve &                     # leave running
-ollama pull qwen3:4b               # ~2.6 GB
+# 1. API keys (both free, no card)
+#    Ollama Cloud:  ollama signin      -> or ollama.com/settings/keys
+#    Gemini:        aistudio.google.com/apikey
 
 # 2. Postgres with pgvector
 brew install postgresql@17 pgvector
@@ -38,10 +38,27 @@ psql -d superai -c "CREATE EXTENSION IF NOT EXISTS vector;"
 # 3. The app
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env
+cp .env.example .env               # then paste OLLAMA_API_KEY and GOOGLE_API_KEY
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
+
+### Running local
+
+No keys, no network, nothing leaves the machine. Slower and lower quality, but it works
+offline and has no rate limits:
+
+```bash
+ollama serve & ollama pull qwen3:4b
+```
+```ini
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_API_KEY=
+KB_LLM_MODEL=qwen3:4b
+KB_EMBEDDING_PROVIDER=local
+```
+Then `python -m knowledge.reindex` — switching embedding model invalidates every stored
+vector, so the index is rebuilt from the originals on disk.
 
 Open **http://localhost:8000/kb**, create a collection, drop in some files, ask a
 question. Click any citation to see the exact source passage.
@@ -119,14 +136,18 @@ Scanned or image-only PDFs are rejected — OCR is not configured.
 On the sample corpus in `eval/corpus/` (3 documents, 12 chunks; 22 golden questions),
 Apple M4 / 16 GB:
 
-| Metric | Result |
-|---|---|
-| Retrieval recall@6 | 100% |
-| Citation support rate | 100% |
-| Correct refusals (`qwen3:4b`) | 4 / 4 |
-| Grounded answers, `answer.v1` → `v2` | 10/18 → **17/18** |
-| Hybrid retrieval + rerank, warm | 30–170 ms |
-| End-to-end, warm, `qwen3:4b` | 3.3–8.8 s |
+| Metric | Hosted (`gpt-oss:120b` + Gemini) | Local (`qwen3:4b` + e5) |
+|---|---|---|
+| Retrieval recall@6 | 100% | 100% |
+| Answerable grounded | 17 / 18 | 17 / 18 |
+| Correct refusals | 4 / 4 | 4 / 4 |
+| Citation support | 96% | 100% |
+| Repair attempts | 2 | 0 |
+| End-to-end, median | **4.4 s** | 10.6 s |
+
+Same grounding and the same refusal discipline, 2.4× faster. The dip in citation
+support and the two repairs are the cost of Ollama Cloud ignoring JSON-schema
+enforcement — the repair loop absorbs it.
 
 Two findings worth knowing before you trust any RAG tutorial, including this one:
 
@@ -203,6 +224,15 @@ against a model's mood.
 
 ## Limitations
 
+- **Your corpus is uploaded to Google at ingest** when `KB_EMBEDDING_PROVIDER=gemini`,
+  not just the passages for each question. Use `local` to keep everything on the machine.
+- **Ollama Cloud ignores `format`**, so schema-enforced JSON is unavailable there.
+  Verified with the raw client: it is the API, not LangChain. Prompt compliance carries
+  it (`gpt-oss:120b` measured 3/3 valid JSON), with the repair loop as the safety net.
+- **Most cloud models need a paid plan.** Of the 16 listed, `qwen3.5` and
+  `deepseek-v4-flash` returned "requires a subscription"; `gpt-oss:120b` and `gemma4` are free.
+- **Gemini free tier rate-limits per minute.** Large documents hit `429` mid-ingest;
+  embeddings retry with backoff (`KB_EMBEDDING_MAX_RETRIES`).
 - **No authentication.** Single-user by design. Add auth before exposing it.
 - **No OCR.** Scanned PDFs are rejected rather than silently returning nothing.
 - **BM25 is in-memory**, rebuilt per collection on ingest. Fine to roughly 100k

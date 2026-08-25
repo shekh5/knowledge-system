@@ -6,10 +6,17 @@ Two things here exist specifically because the model is small and local:
 That is wasted tokens and a common source of malformed JSON when the model tries to
 reason inside a structured-output constraint.
 
-**JSON is extracted defensively.** Ollama supports true structured output (a JSON
-schema passed as ``format``), and we use it. But small models still occasionally wrap
-the object in prose or a markdown fence, so ``parse_answer`` recovers from that
-rather than discarding an otherwise good answer.
+**Structured output is host-dependent, and that is measured, not assumed.** A local
+Ollama honours ``format=<json schema>``; **Ollama Cloud ignores it** -- both the schema
+form and plain ``format="json"``, verified with the raw ``ollama`` client so it is the
+API and not LangChain. So the schema is sent only where it does something.
+
+That is survivable because the need for it scales inversely with model size.
+``qwen3:4b`` without a schema narrates -- *"We are given a question... Let us look for
+the answer..."* -- and never emits JSON. ``gpt-oss:120b`` returned valid, correctly
+shaped JSON on 3 of 3 attempts from the prompt's example alone. The prompt example is
+doing real work on the cloud path, and ``parse_answer`` plus the repair loop remain the
+safety net for the occasional miss.
 """
 
 from __future__ import annotations
@@ -31,16 +38,38 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
+def answer_format() -> dict | None:
+    """The JSON schema to constrain generation with, or None if the host ignores it.
+
+    Ollama Cloud silently drops ``format``; sending it anyway would put a constraint in
+    the trace that never applied.
+    """
+    return None if settings.is_cloud_llm else Answer.model_json_schema()
+
+
 def build_llm(**overrides) -> ChatOllama:
-    """Create a ChatOllama client bound to the configured local model."""
+    """Create a ChatOllama client for the configured host.
+
+    Cloud and local are the same client and the same ``format=`` schema mechanism --
+    only the base URL and an Authorization header differ. That is why switching
+    hosts needs no other change anywhere in the pipeline.
+    """
+    client_kwargs: dict = {"timeout": settings.llm_timeout_seconds}
+    if settings.is_cloud_llm and settings.ollama_api_key:
+        client_kwargs["headers"] = {
+            "Authorization": f"Bearer {settings.ollama_api_key}"
+        }
     kwargs = {
         "model": settings.llm_model,
         "base_url": settings.ollama_base_url,
         "temperature": settings.llm_temperature,
-        "num_ctx": settings.llm_num_ctx,
-        "client_kwargs": {"timeout": settings.llm_timeout_seconds},
+        "client_kwargs": client_kwargs,
         **overrides,
     }
+    # num_ctx is a local-runtime knob; the cloud decides its own context handling
+    # and rejects the option on some models.
+    if not settings.is_cloud_llm:
+        kwargs.setdefault("num_ctx", settings.llm_num_ctx)
     try:
         # Supported by langchain-ollama >= 0.3; older versions reject the kwarg.
         return ChatOllama(reasoning=False, **kwargs)
@@ -49,29 +78,63 @@ def build_llm(**overrides) -> ChatOllama:
 
 
 def health() -> dict:
-    """Check that Ollama is up and the configured model is present."""
+    """Check that the configured Ollama host is reachable and answering."""
     import httpx
 
+    cloud = settings.is_cloud_llm
+    wanted = settings.llm_model
+
+    if cloud and not settings.ollama_api_key:
+        return {
+            "ok": False,
+            "model": wanted,
+            "host": settings.ollama_base_url,
+            "error": "OLLAMA_API_KEY is not set",
+            "hint": "run `ollama signin` or create a key at ollama.com/settings/keys",
+        }
+
+    headers = (
+        {"Authorization": f"Bearer {settings.ollama_api_key}"}
+        if cloud and settings.ollama_api_key
+        else {}
+    )
     try:
-        response = httpx.get(f"{settings.ollama_base_url}/api/tags", timeout=5.0)
+        response = httpx.get(
+            f"{settings.ollama_base_url.rstrip('/')}/api/tags",
+            headers=headers,
+            timeout=10.0,
+        )
         response.raise_for_status()
         models = [entry.get("name", "") for entry in response.json().get("models", [])]
     except Exception as exc:
         return {
             "ok": False,
-            "error": f"cannot reach Ollama at {settings.ollama_base_url}: {exc}",
-            "hint": "run `ollama serve`",
+            "model": wanted,
+            "host": settings.ollama_base_url,
+            "error": f"cannot reach {settings.ollama_base_url}: {exc}",
+            "hint": (
+                "check OLLAMA_API_KEY and your connection"
+                if cloud
+                else "run `ollama serve`"
+            ),
         }
 
-    wanted = settings.llm_model
-    # Ollama reports "qwen3:4b"; tolerate a configured bare "qwen3".
-    present = any(name == wanted or name.split(":")[0] == wanted for name in models)
+    # The cloud catalogue is not always enumerated by /api/tags, so an empty or
+    # non-matching list there is not proof the model is unavailable.
+    present = any(name == wanted or name.split(":")[0] == wanted.split(":")[0] for name in models)
+    ok = present or (cloud and not models)
     return {
-        "ok": present,
+        "ok": ok,
         "model": wanted,
+        "host": settings.ollama_base_url,
+        "cloud": cloud,
         "available": models,
-        "error": "" if present else f"model {wanted!r} is not pulled",
-        "hint": "" if present else f"run `ollama pull {wanted}`",
+        "error": "" if ok else f"model {wanted!r} is not available",
+        "hint": "" if ok else (
+            "check the model name at ollama.com/search?c=cloud"
+            if cloud
+            else f"run `ollama pull {wanted}`"
+        ),
     }
 
 
@@ -210,7 +273,8 @@ def condense_question(prompt: str) -> str:
     rather than the rewritten question, and that string then goes to the search index
     and matches nothing.
     """
-    raw = build_llm(format=CondensedQuestion.model_json_schema()).invoke(prompt)
+    schema = None if settings.is_cloud_llm else CondensedQuestion.model_json_schema()
+    raw = (build_llm(format=schema) if schema else build_llm()).invoke(prompt)
     content = raw.content if hasattr(raw, "content") else str(raw)
     if isinstance(content, list):
         content = "".join(
@@ -254,7 +318,9 @@ def generate_answer(prompt: str) -> tuple[Answer, str]:
         # Passing the JSON schema straight to Ollama as `format` keeps generation
         # constrained while still yielding token deltas, so streaming costs no quality.
         collected = []
-        for chunk in build_llm(format=Answer.model_json_schema()).stream(prompt):
+        schema = answer_format()
+        streamer = build_llm(format=schema) if schema else build_llm()
+        for chunk in streamer.stream(prompt):
             delta = getattr(chunk, "content", "") or ""
             if isinstance(delta, list):
                 delta = "".join(
@@ -266,6 +332,18 @@ def generate_answer(prompt: str) -> tuple[Answer, str]:
                 sink(delta)
         text = "".join(collected)
         return parse_answer(text), text
+
+    if settings.is_cloud_llm:
+        # The cloud ignores the schema, so with_structured_output would add a parser
+        # around an unconstrained reply. Generate plainly and parse defensively.
+        raw = llm.invoke(prompt)
+        content = raw.content if hasattr(raw, "content") else str(raw)
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in content
+            )
+        return parse_answer(content), content
 
     try:
         structured = llm.with_structured_output(Answer)
