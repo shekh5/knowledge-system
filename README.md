@@ -46,6 +46,14 @@ uvicorn app.main:app --reload
 Open **http://localhost:8000/kb**, create a collection, drop in some files, ask a
 question. Click any citation to see the exact source passage.
 
+Three tabs: **Ask** (conversations that persist, with live streaming), **Search**
+(retrieval only — every candidate with its fusion rank, rerank score, and why it was
+cut), and **Runs** (which prompt version produced each past answer).
+
+Follow-ups work: ask "What was Q3 revenue?" then "and what about Q4?" — the second
+question is rewritten to "What was Q4 revenue?" before searching, because a search index
+cannot resolve a pronoun.
+
 Check every dependency at once: `curl localhost:8000/kb/health`
 
 ---
@@ -82,9 +90,12 @@ A fabricated citation cannot survive, because it is never generated in the first
 | `POST /kb/collections/{name}/documents` | Upload a file |
 | `GET  /kb/collections/{name}/documents` | List what is in it |
 | `POST /kb/ask` | Ask a question, get cited claims |
+| `POST /kb/ask/stream` | Same, streamed as SSE with live progress |
+| `POST /kb/conversations` | Start a thread; follow-ups resolve against it |
 | `POST /kb/search` | Retrieval only — shows fusion ranks and rerank scores |
 | `GET  /kb/chunks/{id}/preview` | Resolve a citation to its source text |
 | `GET  /kb/documents/{id}/file` | Download the original file |
+| `GET  /kb/conversations/{id}` | Replay a thread, citations intact |
 | `GET  /kb/runs` | Recent answers with the prompt version that produced each |
 | `GET  /kb/health` | Ollama, database, and prompt-lock status |
 

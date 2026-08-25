@@ -19,6 +19,13 @@ class GraphState(TypedDict, total=False):
     collection_id: str
     session_id: str | None
     top_k: int
+    # Prior turns as [{"role": "user"|"assistant", "content": str}], oldest first.
+    history: list[dict]
+
+    # --- condense ---
+    # The follow-up rewritten to stand alone. Retrieval uses this; the answer prompt
+    # keeps the user's original wording.
+    condensed_question: str
 
     # --- retrieve ---
     passages: list[dict]

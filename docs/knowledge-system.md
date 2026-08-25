@@ -397,3 +397,96 @@ knowledge/retrieval/rerank.py  the cross-encoder stage
 knowledge/citations.py         the heart of it — read this one twice
 knowledge/graph/build.py       the state machine
 ```
+
+---
+
+## 11. Streaming, conversations, and a lesson about small models
+
+Three additions after the first release, and one finding that reframes the earlier
+sections.
+
+### The finding: this model narrates unless a schema stops it
+
+Both new features failed the same way on first attempt, for the same reason.
+
+**Streaming.** The obvious way to stream is to drop structured output — schema mode
+appears to hide token deltas — and generate free-form. Measured, that is much worse.
+Left unconstrained, `qwen3:4b` starts reasoning out loud:
+
+> "We are given a question: "What was Q3 revenue?" We have several passages. Let's look
+> for the answer in the passages..."
+
+It never emits JSON at all. Parsing fails, the repair loop burns two attempts, and a
+question the non-streaming path answers correctly comes back as *"The documents provided
+do not contain this information."*
+
+**Condensing.** The follow-up rewriter, also free-form at first, was asked to rewrite
+"and what about Q4?" and returned:
+
+> "We are given the conversation so far and the follow-up question."
+
+That string then went to the search index, matched nothing, and the answer was another
+false refusal.
+
+The fix in both cases is the same: pass the JSON schema straight to Ollama as `format`.
+Generation stays constrained **and** still yields token deltas, so streaming costs no
+quality at all. After the fix, the same question streams 10 token deltas and returns
+grounded with **0 repairs**.
+
+The general lesson, and it applies well beyond these two features: **a small local model
+treats an unconstrained prompt as an invitation to think out loud.** If you need a
+specific shape back, constrain the shape — do not ask more politely. This is the same
+force behind `answer.v1 → v2` in section 6; that was a prompt fix for the same class of
+problem, and where a prompt is not enough, a schema is.
+
+### Streaming without breaking the citation guarantee
+
+Citations are enforced *after* generation, and the repair loop can rewrite an answer
+completely. So streamed tokens are, by construction, not yet verified.
+
+`POST /kb/ask/stream` emits Server-Sent Events: `stage` (which step is running), `draft`
+(readable answer text as it is written), `draft_reset` (a repair invalidated the draft),
+and `result` (the verified answer). The UI renders drafts dimmed, italic, and labelled
+**"drafting — not yet verified"**, then replaces them with the verified answer. If
+verification rejects everything, the draft is replaced by the refusal — never quietly
+annotated into looking sourced.
+
+One wrinkle worth knowing: the model streams *JSON*, not prose, so showing readable text
+means extracting the `"answer"` string out of partial JSON. Partial JSON never parses,
+so `AnswerTextStream` in `knowledge/llm.py` is a character state machine instead. Escape
+state persists across chunk boundaries, because a chunk can split between a backslash
+and the character it escapes, or midway through a `\uXXXX` sequence. It is pure and has
+the densest test coverage in the project.
+
+### Why follow-ups need rewriting, not just history
+
+The intuitive fix for multi-turn is to pass previous turns to the answer prompt. That
+does not work, and the reason is worth internalising: **retrieval happens first.**
+
+BM25 and vector search on the literal string "and what about Q4?" match nothing useful —
+every word carrying meaning is in the *previous* turn. So the question is made standalone
+before any search runs:
+
+```
+"and what about Q4?"  ──condense──>  "What was Q4 revenue?"  ──> search
+```
+
+The `condense` node is a conditional entry point that runs **only when history is
+non-empty**, so single-turn questions and `eval/run_eval.py` pay nothing and behave
+exactly as before — confirmed by the eval still reporting 17/18 grounded and 4/4
+refusals after the change.
+
+Conversations persist in Postgres. Assistant turns store their full `AnswerResult`, so
+reopening a thread renders the original citations rather than re-running the model
+against a corpus that may since have changed.
+
+### The Search tab is the tuning instrument
+
+Section 4 said to re-measure whether reranking helps on your own corpus. The Search tab
+is where you do that without curl: every fused candidate with its vector rank, BM25 rank,
+rerank score, and — for anything cut — whether it lost to `rerank`, `top_k`,
+`per_document_cap`, or `char_budget`.
+
+Watching a passage the reranker promoted from fusion rank 9 into the final six, while
+rank 4 was dropped, tells you more about what the cross-encoder is doing than any
+aggregate number.

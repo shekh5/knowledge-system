@@ -22,108 +22,186 @@
     font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   header {
-    padding: 14px 20px; border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-    background: var(--panel);
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap; background: var(--panel);
   }
-  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
-  .status { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; white-space: nowrap; }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    background: none; border: 1px solid transparent; color: var(--muted);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
+    font-weight: 550; width: auto;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+  .status { font-size: 12px; color: var(--muted); display: flex; gap: 12px;
+            flex-wrap: wrap; margin-left: auto; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
   .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
-  main { display: grid; grid-template-columns: 320px 1fr; gap: 0; min-height: calc(100vh - 56px); }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  aside { border-right: 1px solid var(--line); padding: 18px; background: var(--panel); }
-  section.chat { padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em;
-       color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+
+  main { display: grid; grid-template-columns: 300px 1fr; min-height: calc(100vh - 53px); }
+  @media (max-width: 940px) { main { grid-template-columns: 1fr; } }
+  aside { border-right: 1px solid var(--line); padding: 16px; background: var(--panel);
+          overflow-y: auto; max-height: calc(100vh - 53px); }
+  section.view { padding: 18px 22px; display: none; flex-direction: column; gap: 14px; }
+  section.view.active { display: flex; }
+
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+       color: var(--muted); margin: 20px 0 8px; font-weight: 600; }
+  h2:first-child { margin-top: 0; }
   input, select, textarea, button {
     font: inherit; color: var(--text); background: var(--panel-2);
     border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%;
   }
+  textarea { resize: vertical; }
   button { cursor: pointer; background: var(--accent); color: #fff; border: none; font-weight: 600; }
   button:hover { filter: brightness(1.08); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
   .row { display: flex; gap: 8px; margin-bottom: 10px; }
-  .doc {
+  .w-auto { width: auto; white-space: nowrap; }
+
+  .item {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
-    margin-bottom: 6px; font-size: 13px; background: var(--panel-2);
+    margin-bottom: 6px; font-size: 13px; background: var(--panel-2); cursor: pointer;
   }
-  .doc small { color: var(--muted); display: block; font-size: 11px; }
-  .doc .x { background: none; border: none; color: var(--muted); width: auto; padding: 2px 6px; }
-  .doc .x:hover { color: var(--bad); }
-  .msg { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; background: var(--panel); }
+  .item.active { border-color: var(--accent); }
+  .item small { color: var(--muted); display: block; font-size: 11px; }
+  .item .x { background: none; border: none; color: var(--muted); width: auto; padding: 2px 6px; }
+  .item .x:hover { color: var(--bad); }
+  .item .label { overflow: hidden; text-overflow: ellipsis; }
+
+  .msg { border: 1px solid var(--line); border-radius: var(--radius);
+         padding: 14px 16px; background: var(--panel); }
   .msg.q { background: var(--panel-2); font-weight: 550; }
   .answer { font-size: 15.5px; margin-bottom: 12px; white-space: pre-wrap; }
-  .badge {
-    display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px;
-    border: 1px solid var(--line); color: var(--muted); margin-right: 6px;
-  }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px;
+           border: 1px solid var(--line); color: var(--muted); margin-right: 6px; }
   .badge.ok { color: var(--ok); border-color: var(--ok); }
   .badge.bad { color: var(--warn); border-color: var(--warn); }
   .claim { border-left: 3px solid var(--line); padding: 7px 0 7px 11px; margin: 8px 0; font-size: 14px; }
   .claim.supported { border-left-color: var(--ok); }
   .claim.unsupported { border-left-color: var(--warn); }
-  .cite {
-    display: inline-block; font-size: 12px; color: var(--accent); cursor: pointer;
-    margin: 5px 6px 0 0; border-bottom: 1px dotted var(--accent);
-  }
+  .cite { display: inline-block; font-size: 12px; color: var(--accent); cursor: pointer;
+          margin: 5px 6px 0 0; border-bottom: 1px dotted var(--accent); }
   .meta { font-size: 11.5px; color: var(--muted); margin-top: 10px;
           border-top: 1px solid var(--line); padding-top: 9px; }
-  dialog {
-    border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
-    color: var(--text); max-width: 720px; width: 92%; padding: 20px;
-  }
+
+  /* Streaming: the draft is deliberately dimmed and italic. Citations are enforced
+     after generation, so this text is not yet verified and must never be styled to
+     look like a finished, sourced answer. */
+  .stage { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .spinner { width: 11px; height: 11px; border: 2px solid var(--line);
+             border-top-color: var(--accent); border-radius: 50%;
+             animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .draft { margin-top: 10px; white-space: pre-wrap; color: var(--muted);
+           font-style: italic; opacity: .8; }
+  .draft-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+               color: var(--warn); display: block; margin-bottom: 4px; font-style: normal; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line);
+           vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px;
+       text-transform: uppercase; letter-spacing: .05em; }
+  tr.dropped td { opacity: .45; }
+  tr.dropped .why { color: var(--warn); font-size: 11px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px;
+           background: var(--panel); border: 1px solid var(--line);
+           border-radius: var(--radius); padding: 12px 16px; }
+  .stats b { display: block; font-size: 18px; font-weight: 650; }
+  .stats span { color: var(--muted); font-size: 11px; }
+
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+           color: var(--text); max-width: 720px; width: 92%; padding: 20px; }
   dialog::backdrop { background: rgba(0,0,0,.6); }
   pre { white-space: pre-wrap; word-break: break-word; background: var(--panel-2);
         padding: 12px; border-radius: 8px; font-size: 13px; max-height: 55vh; overflow: auto; }
   .err { color: var(--bad); font-size: 13px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Knowledge System</h1>
+  <div class="tabs">
+    <button class="tab active" data-view="ask">Ask</button>
+    <button class="tab" data-view="search">Search</button>
+    <button class="tab" data-view="runs">Runs</button>
+  </div>
   <div class="status" id="status">checking…</div>
 </header>
 
 <main>
   <aside>
     <h2>Collection</h2>
-    <div class="row">
-      <select id="collection"></select>
-    </div>
+    <div class="row"><select id="collection"></select></div>
     <div class="row">
       <input id="newCollection" placeholder="new collection name" />
-      <button class="ghost" style="width:auto" id="createBtn">Add</button>
+      <button class="ghost w-auto" id="createBtn">Add</button>
     </div>
 
-    <h2 style="margin-top:22px">Add documents</h2>
+    <div id="conversationPane">
+      <h2>Conversations</h2>
+      <div class="row"><button id="newChatBtn">New conversation</button></div>
+      <div id="conversations"></div>
+    </div>
+
+    <h2>Add documents</h2>
     <input type="file" id="file" multiple
            accept=".pdf,.md,.markdown,.txt,.docx,.xlsx,.pptx,.csv,.tsv" />
     <div class="hint">PDF, Markdown, Word, Excel, PowerPoint, CSV, TSV, text</div>
     <div id="uploadMsg" class="hint"></div>
 
-    <h2 style="margin-top:22px">Library</h2>
+    <h2>Library</h2>
     <div id="docs"></div>
   </aside>
 
-  <section class="chat">
+  <!-- ---------------- ASK ---------------- -->
+  <section class="view active" id="view-ask">
     <div class="row">
       <textarea id="question" rows="2" placeholder="Ask anything about your documents…"></textarea>
       <button id="askBtn" style="width:110px">Ask</button>
     </div>
     <div id="thread"></div>
   </section>
+
+  <!-- ---------------- SEARCH ---------------- -->
+  <section class="view" id="view-search">
+    <div class="row">
+      <textarea id="searchQ" rows="2" placeholder="Retrieval only — see what the pipeline actually finds…"></textarea>
+      <button id="searchBtn" style="width:110px">Search</button>
+    </div>
+    <label class="hint" style="display:flex;align-items:center;gap:7px;cursor:pointer">
+      <input type="checkbox" id="showDropped" checked style="width:auto" />
+      Show candidates that were cut, and why
+    </label>
+    <div id="searchStats"></div>
+    <div class="scroll"><table id="searchTable"></table></div>
+  </section>
+
+  <!-- ---------------- RUNS ---------------- -->
+  <section class="view" id="view-runs">
+    <div class="row">
+      <select id="runFilter"><option value="">all prompt versions</option></select>
+      <button class="ghost w-auto" id="refreshRuns">Refresh</button>
+    </div>
+    <div id="runStats"></div>
+    <div class="scroll"><table id="runsTable"></table></div>
+  </section>
 </main>
 
 <dialog id="preview">
-  <h2 id="previewTitle">Source</h2>
+  <h2 id="previewTitle" style="margin-top:0">Source</h2>
   <pre id="previewBody"></pre>
-  <div class="row" style="margin-top:14px">
+  <div class="row" style="margin:14px 0 0">
     <button class="ghost" onclick="document.getElementById('preview').close()">Close</button>
-    <button id="openFile" style="width:auto">Open original file</button>
+    <button id="openFile" class="w-auto">Open original file</button>
   </div>
 </dialog>
 
@@ -131,6 +209,9 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (v, d = 3) => (v === null || v === undefined ? "—" : Number(v).toFixed(d));
+
+let conversationId = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
@@ -142,6 +223,19 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
+/* ---------------- tabs ---------------- */
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    tab.classList.add("active");
+    $("view-" + tab.dataset.view).classList.add("active");
+    $("conversationPane").style.display = tab.dataset.view === "ask" ? "" : "none";
+    if (tab.dataset.view === "runs") loadRuns();
+  };
+});
+
+/* ---------------- health & collections ---------------- */
 async function loadHealth() {
   try {
     const h = await api("/kb/health");
@@ -149,7 +243,7 @@ async function loadHealth() {
       <span><i class="dot ${h.llm.ok ? "ok" : "bad"}"></i>${esc(h.llm.model || "llm")}</span>
       <span><i class="dot ${h.database.ok ? "ok" : "bad"}"></i>database</span>
       <span><i class="dot ${h.prompts.ok ? "ok" : "bad"}"></i>prompts</span>
-      <span>reranker: ${esc(h.reranker)}</span>`;
+      <span>rerank: ${esc(h.reranker)}</span>`;
     if (!h.llm.ok && h.llm.hint) {
       $("status").innerHTML += ` <span class="err">${esc(h.llm.hint)}</span>`;
     }
@@ -164,7 +258,7 @@ async function loadCollections() {
     `<option value="${esc(c.name)}">${esc(c.name)} (${c.ready}/${c.documents})</option>`
   ).join("") || `<option value="">— none yet —</option>`;
   if (previous && list.some(c => c.name === previous)) select.value = previous;
-  await loadDocs();
+  await Promise.all([loadDocs(), loadConversations()]);
 }
 
 async function loadDocs() {
@@ -172,9 +266,8 @@ async function loadDocs() {
   if (!name) { $("docs").innerHTML = `<div class="hint">Create a collection first.</div>`; return; }
   const docs = await api(`/kb/collections/${encodeURIComponent(name)}/documents`);
   $("docs").innerHTML = docs.length ? docs.map(d => `
-    <div class="doc">
-      <div>
-        ${esc(d.filename)}
+    <div class="item">
+      <div class="label">${esc(d.filename)}
         <small>${esc(d.status)} · ${d.chunk_count} chunks${d.error ? " · " + esc(d.error) : ""}</small>
       </div>
       <button class="x" title="Remove" onclick="removeDoc('${esc(d.document_id)}')">&times;</button>
@@ -186,6 +279,57 @@ async function removeDoc(id) {
   await loadCollections();
 }
 
+/* ---------------- conversations ---------------- */
+async function loadConversations() {
+  const name = $("collection").value;
+  if (!name) { $("conversations").innerHTML = ""; return; }
+  const list = await api(`/kb/conversations?collection=${encodeURIComponent(name)}`);
+  $("conversations").innerHTML = list.length ? list.map(c => `
+    <div class="item ${c.conversation_id === conversationId ? "active" : ""}"
+         onclick="openConversation('${c.conversation_id}')">
+      <div class="label">${esc(c.title)}<small>${c.messages} messages</small></div>
+      <button class="x" title="Delete"
+              onclick="event.stopPropagation();deleteConversation('${c.conversation_id}')">&times;</button>
+    </div>`).join("") : `<div class="hint">No conversations yet.</div>`;
+}
+
+async function openConversation(id) {
+  conversationId = id;
+  const thread = await api(`/kb/conversations/${id}`);
+  // Assistant turns replay from their stored AnswerResult, so a reloaded thread keeps
+  // its citations rather than degrading to plain text.
+  $("thread").innerHTML = thread.messages.slice().reverse().map(m =>
+    m.role === "user"
+      ? `<div class="msg q">${esc(m.content)}</div>`
+      : (m.answer ? renderAnswer(m.answer) : `<div class="msg">${esc(m.content)}</div>`)
+  ).join("");
+  await loadConversations();
+}
+
+async function deleteConversation(id) {
+  await api(`/kb/conversations/${id}`, { method: "DELETE" });
+  if (conversationId === id) { conversationId = null; $("thread").innerHTML = ""; }
+  await loadConversations();
+}
+
+async function ensureConversation() {
+  if (conversationId) return conversationId;
+  const created = await api("/kb/conversations", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ collection: $("collection").value })
+  });
+  conversationId = created.conversation_id;
+  return conversationId;
+}
+
+$("newChatBtn").onclick = async () => {
+  conversationId = null;
+  $("thread").innerHTML = "";
+  await loadConversations();
+  $("question").focus();
+};
+
+/* ---------------- collection / upload ---------------- */
 $("createBtn").onclick = async () => {
   const name = $("newCollection").value.trim();
   if (!name) return;
@@ -199,7 +343,11 @@ $("createBtn").onclick = async () => {
   await loadDocs();
 };
 
-$("collection").onchange = loadDocs;
+$("collection").onchange = async () => {
+  conversationId = null;
+  $("thread").innerHTML = "";
+  await Promise.all([loadDocs(), loadConversations()]);
+};
 
 $("file").onchange = async (event) => {
   const name = $("collection").value;
@@ -220,6 +368,7 @@ $("file").onchange = async (event) => {
   await loadCollections();
 };
 
+/* ---------------- citation preview ---------------- */
 async function showPreview(chunkId) {
   const data = await api(`/kb/chunks/${encodeURIComponent(chunkId)}/preview`);
   $("previewTitle").textContent = data.citation;
@@ -228,21 +377,24 @@ async function showPreview(chunkId) {
   $("preview").showModal();
 }
 
+/* ---------------- answer rendering ---------------- */
 function renderAnswer(result) {
-  const claims = result.claims.map(c => `
+  const claims = (result.claims || []).map(c => `
     <div class="claim ${esc(c.status)}">
       ${esc(c.text)}
       <div>
         <span class="badge ${c.status === "supported" ? "ok" : "bad"}">
           ${esc(c.status)} ${c.support_score}
         </span>
-        ${c.evidence_chunk_ids.map((id, i) =>
-          `<span class="cite" onclick="showPreview('${esc(id)}')">${esc(c.citations[i] || id)}</span>`
+        ${(c.evidence_chunk_ids || []).map((id, i) =>
+          `<span class="cite" onclick="showPreview('${esc(id)}')">${esc((c.citations || [])[i] || id)}</span>`
         ).join("")}
       </div>
     </div>`).join("");
 
   const r = result.retrieval || {};
+  const rewritten = r.search_query && r.search_query !== result.question
+    ? ` · searched <code>${esc(r.search_query)}</code>` : "";
   return `
     <div class="msg">
       <div class="answer">${esc(result.answer)}</div>
@@ -256,45 +408,165 @@ function renderAnswer(result) {
         rerank ${esc(r.reranker || "?")} ·
         ${esc(result.prompt_name)}.${esc(result.prompt_version)}
         (${esc((result.prompt_sha256 || "").slice(0, 8))}) ·
-        ${esc(result.llm_model)} ·
-        ${result.repair_attempts} repair(s) ·
-        ${Math.round(result.latency_ms)}ms
+        ${esc(result.llm_model)} · ${result.repair_attempts} repair(s) ·
+        ${Math.round(result.latency_ms)}ms${rewritten}
       </div>
     </div>`;
 }
 
+/* ---------------- ask, streamed ----------------
+   EventSource cannot POST, so the SSE frames are parsed by hand off the fetch body.
+   Draft text is rendered dimmed and labelled: citations are enforced only after
+   generation finishes, and a repair can replace the answer wholesale. */
 $("askBtn").onclick = async () => {
   const question = $("question").value.trim();
   const collection = $("collection").value;
   if (!question || !collection) return;
 
-  $("thread").insertAdjacentHTML("afterbegin",
-    `<div class="msg q">${esc(question)}</div>`);
-  $("askBtn").disabled = true;
-  $("askBtn").textContent = "…";
-  const pending = document.createElement("div");
-  pending.className = "msg";
-  pending.textContent = "Searching and reading sources…";
-  $("thread").insertBefore(pending, $("thread").firstChild);
+  await ensureConversation();
+  $("thread").insertAdjacentHTML("afterbegin", `<div class="msg q">${esc(question)}</div>`);
+  const live = document.createElement("div");
+  live.className = "msg";
+  live.innerHTML = `<div class="stage"><span class="spinner"></span><span id="stageText">starting…</span></div>`;
+  $("thread").insertBefore(live, $("thread").firstChild);
+
+  $("askBtn").disabled = true; $("askBtn").textContent = "…";
+  $("question").value = "";
+  let draft = "";
+
+  const paint = (stage) => {
+    live.innerHTML =
+      `<div class="stage"><span class="spinner"></span><span>${esc(stage)}</span></div>` +
+      (draft ? `<div class="draft"><span class="draft-tag">drafting — not yet verified</span>${esc(draft)}</div>` : "");
+  };
 
   try {
-    const result = await api("/kb/ask", {
+    const res = await fetch("/kb/ask/stream", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ collection, question })
+      body: JSON.stringify({ collection, question, conversation_id: conversationId })
     });
-    pending.outerHTML = renderAnswer(result);
-    $("question").value = "";
+    if (!res.ok || !res.body) throw new Error(`stream failed (${res.status})`);
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() || "";      // last frame may be incomplete
+
+      for (const frame of frames) {
+        const evLine = frame.split("\n").find(l => l.startsWith("event: "));
+        const dataLine = frame.split("\n").find(l => l.startsWith("data: "));
+        if (!evLine || !dataLine) continue;
+        const kind = evLine.slice(7).trim();
+        let data; try { data = JSON.parse(dataLine.slice(6)); } catch { continue; }
+
+        if (kind === "stage") paint(data.label);
+        else if (kind === "draft") { draft += data; paint("reading sources"); }
+        else if (kind === "draft_reset") { draft = ""; paint("correcting unsupported claims"); }
+        else if (kind === "error") { live.innerHTML = `<span class="err">${esc(data)}</span>`; }
+        else if (kind === "result") { live.outerHTML = renderAnswer(data); }
+      }
+    }
+    await loadConversations();
   } catch (e) {
-    pending.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+    live.innerHTML = `<span class="err">${esc(e.message)}</span>`;
   } finally {
-    $("askBtn").disabled = false;
-    $("askBtn").textContent = "Ask";
+    $("askBtn").disabled = false; $("askBtn").textContent = "Ask";
   }
 };
 
 $("question").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) $("askBtn").click();
 });
+
+/* ---------------- search: the retrieval debug view ---------------- */
+$("searchBtn").onclick = async () => {
+  const question = $("searchQ").value.trim();
+  const collection = $("collection").value;
+  if (!question || !collection) return;
+  $("searchBtn").disabled = true;
+  try {
+    const r = await api("/kb/search", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collection, question, include_dropped: $("showDropped").checked })
+    });
+    $("searchStats").innerHTML = `
+      <div class="stats">
+        <div><b>${r.vector_hits}</b><span>vector hits</span></div>
+        <div><b>${r.lexical_hits}</b><span>bm25 hits</span></div>
+        <div><b>${r.fused_candidates}</b><span>fused candidates</span></div>
+        <div><b>${r.top_k}</b><span>sent to model</span></div>
+        <div><b>${esc(r.reranker)}</b><span>reranker</span></div>
+      </div>`;
+    $("searchTable").innerHTML = `
+      <tr><th>#</th><th>source</th><th class="num">vec</th><th class="num">bm25</th>
+          <th class="num">rerank</th><th>found by</th><th>excerpt</th></tr>` +
+      r.passages.map(p => `
+        <tr class="${p.dropped_reason ? "dropped" : ""}">
+          <td class="num">${p.fusion_rank ?? "—"}</td>
+          <td>${esc(p.citation)}
+            ${p.dropped_reason ? `<div class="why">cut: ${esc(p.dropped_reason)}</div>` : ""}</td>
+          <td class="num">${p.vector_rank ?? "—"}</td>
+          <td class="num">${p.lexical_rank ?? "—"}</td>
+          <td class="num">${num(p.rerank_score)}</td>
+          <td>${esc((p.retrieved_by || []).join("+"))}</td>
+          <td>${esc(p.excerpt.slice(0, 160))}…</td>
+        </tr>`).join("");
+    if (!r.passages.length) $("searchTable").innerHTML = `<tr><td>Nothing matched.</td></tr>`;
+  } catch (e) {
+    $("searchStats").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally { $("searchBtn").disabled = false; }
+};
+
+$("searchQ").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("searchBtn").click();
+});
+
+/* ---------------- runs: prompt provenance ---------------- */
+async function loadRuns() {
+  const version = $("runFilter").value;
+  const r = await api(`/kb/runs?limit=100${version ? "&prompt_version=" + encodeURIComponent(version) : ""}`);
+  const s = r.summary;
+  $("runStats").innerHTML = `
+    <div class="stats">
+      <div><b>${s.answers}</b><span>answers</span></div>
+      <div><b>${s.grounded}</b><span>grounded</span></div>
+      <div><b>${s.support_rate === null ? "—" : (s.support_rate * 100).toFixed(0) + "%"}</b>
+           <span>citation support</span></div>
+      <div><b>${s.claims}</b><span>claims</span></div>
+      <div><b>${s.repairs}</b><span>repairs</span></div>
+      <div><b>${s.median_latency_ms ?? "—"}</b><span>median ms</span></div>
+    </div>`;
+
+  const current = $("runFilter").value;
+  $("runFilter").innerHTML = `<option value="">all prompt versions</option>` +
+    r.prompt_versions.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  $("runFilter").value = current;
+
+  $("runsTable").innerHTML = `
+    <tr><th>when</th><th>question</th><th>prompt</th><th>model</th>
+        <th class="num">claims</th><th class="num">repairs</th><th class="num">ms</th></tr>` +
+    r.runs.map(run => `
+      <tr>
+        <td>${esc(run.created_at.slice(0, 19).replace("T", " "))}</td>
+        <td>${esc(run.question.slice(0, 70))}</td>
+        <td>${esc(run.prompt)}<div class="why" style="color:var(--muted);font-size:11px">
+            ${esc(run.prompt_sha256)}${run.git_commit ? " · " + esc(run.git_commit) : ""}</div></td>
+        <td>${esc(run.llm_model)}</td>
+        <td class="num">${run.supported}/${run.claims}</td>
+        <td class="num">${run.repair_attempts}</td>
+        <td class="num">${Math.round(run.latency_ms)}</td>
+      </tr>`).join("");
+  if (!r.runs.length) $("runsTable").innerHTML = `<tr><td>No answers recorded yet.</td></tr>`;
+}
+
+$("refreshRuns").onclick = loadRuns;
+$("runFilter").onchange = loadRuns;
 
 loadHealth();
 loadCollections();

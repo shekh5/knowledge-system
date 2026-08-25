@@ -36,6 +36,10 @@ class Retrieval:
     vector_hits: int = 0
     lexical_hits: int = 0
     fused_candidates: int = 0
+    # Every fused candidate, including those cut before the model saw them, each
+    # carrying `dropped_reason`. Retrieval that only reports what survived cannot
+    # tell you whether reranking is helping -- the interesting cases are the misses.
+    all_candidates: list[dict] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
@@ -143,17 +147,27 @@ def retrieve(
     used_chars = 0
     for passage in reranked:
         document_id = passage["document_id"]
+        if len(selected) >= top_k:
+            passage["dropped_reason"] = "top_k"
+            continue
         # Without this cap one verbose document can occupy every slot and the
         # answer silently loses every other source's perspective.
         if per_document.get(document_id, 0) >= settings.max_per_document:
+            passage["dropped_reason"] = "per_document_cap"
             continue
         if selected and used_chars + len(passage["text"]) > settings.context_max_chars:
+            passage["dropped_reason"] = "char_budget"
             continue
+        passage["dropped_reason"] = None
         selected.append(passage)
         per_document[document_id] = per_document.get(document_id, 0) + 1
         used_chars += len(passage["text"])
-        if len(selected) >= top_k:
-            break
+
+    # Candidates the reranker pushed out of contention never reached the loop above.
+    kept = {passage["chunk_id"] for passage in reranked}
+    for passage in candidates:
+        if passage["chunk_id"] not in kept:
+            passage["dropped_reason"] = "rerank"
 
     if not selected:
         return Retrieval()
@@ -166,6 +180,7 @@ def retrieve(
         vector_hits=len(vector_ids),
         lexical_hits=len(lexical_ids),
         fused_candidates=len(candidates),
+        all_candidates=candidates,
     )
 
 

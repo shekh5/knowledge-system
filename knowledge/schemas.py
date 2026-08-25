@@ -27,6 +27,20 @@ class Answer(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
+class CondensedQuestion(BaseModel):
+    """A follow-up rewritten to stand alone.
+
+    A one-field schema exists because free-form replies from a small model are not
+    reliably the answer: asked to rewrite "and what about Q4?", qwen3:4b returned
+    "We are given the conversation so far and the follow-up question." Constraining
+    the shape stops it narrating.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    question: str = Field(description="The self-contained question, ready to search.")
+
+
 class VerifiedClaim(BaseModel):
     """A claim after server-side verification."""
 

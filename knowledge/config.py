@@ -81,6 +81,12 @@ class KnowledgeSettings:
     repair_prompt_version: str | None = field(
         default_factory=lambda: os.environ.get("KB_REPAIR_PROMPT_VERSION") or None
     )
+    condense_prompt_version: str | None = field(
+        default_factory=lambda: os.environ.get("KB_CONDENSE_PROMPT_VERSION") or None
+    )
+    # Prior turns sent to the condense step. Older context rarely helps resolve a
+    # pronoun and costs the small model context it needs for the passages.
+    history_turns: int = field(default_factory=lambda: _int("KB_HISTORY_TURNS", 6, 0))
 
     # --- Citation enforcement --------------------------------------------
     support_threshold: float = field(

@@ -150,8 +150,53 @@ class PromptRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class Conversation(Base):
+    """A persisted chat thread, scoped to one collection."""
+
+    __tablename__ = "kb_conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    collection_id: Mapped[str] = mapped_column(
+        ForeignKey("kb_collections.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), default="New conversation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now, index=True
+    )
+    messages: Mapped[list["Message"]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="Message.created_at",
+    )
+
+
+class Message(Base):
+    """One turn in a conversation.
+
+    ``answer_json`` holds the assistant turn's full ``AnswerResult``. Without it a
+    reloaded thread would render as plain text with its citations stripped -- which is
+    the one thing this system exists to provide. Storing it means reopening a
+    conversation reproduces the original answer exactly, with no model call.
+    """
+
+    __tablename__ = "kb_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    conversation_id: Mapped[str] = mapped_column(
+        ForeignKey("kb_conversations.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(20))  # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="")
+    request_id: Mapped[str] = mapped_column(String(36), default="")
+    answer_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
 Index("ix_kb_chunks_collection_document", Chunk.collection_id, Chunk.document_id)
 Index("ix_kb_documents_collection_status", Document.collection_id, Document.status)
+Index("ix_kb_messages_conversation_created", Message.conversation_id, Message.created_at)
 
 _engine = None
 _session_factory = None

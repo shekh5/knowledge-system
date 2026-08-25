@@ -18,6 +18,8 @@ do not contain this" rather than an error or a guess.
 from __future__ import annotations
 
 import logging
+import queue
+import threading
 import time
 import uuid
 
@@ -25,7 +27,7 @@ from langgraph.graph import END, StateGraph
 
 from ..citations import describe_failure, verify
 from ..config import settings
-from ..llm import generate_answer
+from ..llm import condense_question, generate_answer
 from ..prompts import load_prompt
 from ..retrieval.hybrid import build_context, retrieve
 from ..schemas import Answer, AnswerResult
@@ -36,9 +38,38 @@ logger = logging.getLogger("knowledge.graph")
 NO_ANSWER = "The documents provided do not contain this information."
 
 
+def condense_node(state: GraphState) -> dict:
+    """Rewrite a follow-up so it can be searched for.
+
+    Passing history to the *answer* prompt is not enough. Retrieval runs first, and
+    BM25 and vector search on the literal string "and what about Q4?" match nothing
+    useful -- the words that carry the meaning are in the previous turn, not this one.
+    So the question is made standalone here, before any search happens.
+
+    Only reached when history is non-empty, so single-turn asks pay nothing.
+    """
+    history = state.get("history") or []
+    question = state["question"]
+    rendered = "\n".join(
+        f"{turn.get('role', 'user')}: {turn.get('content', '')}" for turn in history[-6:]
+    )
+    try:
+        spec = load_prompt("condense", settings.condense_prompt_version)
+        rewritten = condense_question(spec.render(history=rendered, question=question))
+    except Exception as exc:
+        logger.warning("condense failed (%s); searching with the raw question", exc)
+        return {"condensed_question": question}
+
+    # A model that returns nothing, or rambles, is worse than no rewriting at all.
+    if not rewritten or len(rewritten) > 500:
+        return {"condensed_question": question}
+    logger.info("condensed %r -> %r", question, rewritten)
+    return {"condensed_question": rewritten}
+
+
 def retrieve_node(state: GraphState) -> dict:
     result = retrieve(
-        state["question"],
+        state.get("condensed_question") or state["question"],
         collection_id=state["collection_id"],
         session_id=state.get("session_id"),
         top_k=state.get("top_k") or settings.top_k,
@@ -52,6 +83,7 @@ def retrieve_node(state: GraphState) -> dict:
             "fused_candidates": result.fused_candidates,
             "selected": len(result.passages),
             "reranker": settings.reranker,
+            "search_query": state.get("condensed_question") or state["question"],
         },
         "repair_attempts": 0,
     }
@@ -166,15 +198,24 @@ def _route_after_enforce(state: GraphState) -> str:
     return "repair"
 
 
+def _needs_condensing(state: GraphState) -> str:
+    """Only rewrite when there is a prior turn to resolve references against."""
+    return "condense" if state.get("history") else "retrieve"
+
+
 def build_graph():
     graph = StateGraph(GraphState)
+    graph.add_node("condense", condense_node)
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("generate", generate_node)
     graph.add_node("enforce", enforce_node)
     graph.add_node("repair", repair_node)
     graph.add_node("finalize", finalize_node)
 
-    graph.set_entry_point("retrieve")
+    graph.set_conditional_entry_point(
+        _needs_condensing, {"condense": "condense", "retrieve": "retrieve"}
+    )
+    graph.add_edge("condense", "retrieve")
     graph.add_edge("retrieve", "generate")
     graph.add_edge("generate", "enforce")
     graph.add_conditional_edges(
@@ -203,25 +244,46 @@ def answer_question(
     collection_id: str,
     session_id: str | None = None,
     top_k: int | None = None,
+    history: list[dict] | None = None,
     record: bool = True,
 ) -> AnswerResult:
-    """Run one question through the graph and return the verified result."""
+    """Run one question through the graph and return the verified result.
+
+    ``history`` defaults to None, so every existing single-turn caller -- the plain
+    /kb/ask endpoint and eval/run_eval.py -- skips the condense step entirely and
+    behaves exactly as before.
+    """
     started = time.perf_counter()
-    request_id = str(uuid.uuid4())
+    final = get_graph().invoke(initial_state(question, collection_id, session_id, top_k, history))
 
-    final = get_graph().invoke(
-        {
-            "question": question,
-            "collection_id": collection_id,
-            "session_id": session_id,
-            "top_k": top_k or settings.top_k,
-        }
-    )
-
-    claims = final.get("claims") or []
     latency_ms = (time.perf_counter() - started) * 1000
-    result = AnswerResult(
-        request_id=request_id,
+    result = build_result(question, final, latency_ms)
+    if record:
+        _record(result)
+    return result
+
+
+def initial_state(
+    question: str,
+    collection_id: str,
+    session_id: str | None,
+    top_k: int | None,
+    history: list[dict] | None,
+) -> dict:
+    return {
+        "question": question,
+        "collection_id": collection_id,
+        "session_id": session_id,
+        "top_k": top_k or settings.top_k,
+        "history": (history or [])[-settings.history_turns :],
+    }
+
+
+def build_result(question: str, final: dict, latency_ms: float) -> AnswerResult:
+    """Assemble the API response from the graph's final state."""
+    claims = final.get("claims") or []
+    return AnswerResult(
+        request_id=str(uuid.uuid4()),
         question=question,
         answer=final.get("final_answer") or NO_ANSWER,
         grounded=bool(final.get("grounded")),
@@ -241,10 +303,6 @@ def answer_question(
         retrieval=final.get("retrieval_stats") or {},
         latency_ms=round(latency_ms, 1),
     )
-
-    if record:
-        _record(result)
-    return result
 
 
 def _record(result: AnswerResult) -> None:
@@ -276,3 +334,83 @@ def _record(result: AnswerResult) -> None:
 
 
 __all__ = ["answer_question", "build_graph", "build_context", "get_graph", "NO_ANSWER"]
+
+
+# Node name -> what the user sees while it runs.
+STAGE_LABELS = {
+    "condense": "understanding the follow-up",
+    "retrieve": "searching documents",
+    "generate": "reading sources",
+    "enforce": "verifying citations",
+    "repair": "correcting unsupported claims",
+    "finalize": "finishing",
+}
+
+
+def stream_answer(
+    question: str,
+    *,
+    collection_id: str,
+    session_id: str | None = None,
+    top_k: int | None = None,
+    history: list[dict] | None = None,
+    record: bool = True,
+):
+    """Yield ``(kind, payload)`` events as the pipeline runs.
+
+    Kinds: ``stage`` (a node started), ``draft`` (readable answer text as the model
+    writes it), ``result`` (the verified AnswerResult), ``error``.
+
+    The graph runs on a worker thread feeding a queue, rather than the generator
+    driving it directly, because token deltas arrive *during* the generate node -- a
+    plain ``graph.stream()`` loop could only flush them after that node finished, which
+    is precisely when streaming stops being useful.
+
+    ``draft`` text is provisional. Citations are enforced after generation and the
+    repair loop can rewrite an answer completely, so the caller must present drafts as
+    unverified and replace them with the ``result`` payload.
+    """
+    from ..llm import AnswerTextStream, token_sink
+
+    events: queue.Queue = queue.Queue()
+    started = time.perf_counter()
+
+    def run() -> None:
+        extractor = AnswerTextStream()
+
+        def on_token(delta: str) -> None:
+            text = extractor.feed(delta)
+            if text:
+                events.put(("draft", text))
+
+        reset = token_sink.set(on_token)
+        try:
+            state = initial_state(question, collection_id, session_id, top_k, history)
+            final: dict = {}
+            for update in get_graph().stream(state, stream_mode="updates"):
+                for node, payload in update.items():
+                    events.put(("stage", {"node": node, "label": STAGE_LABELS.get(node, node)}))
+                    if isinstance(payload, dict):
+                        final.update(payload)
+                    # A repair rewrites the answer, so the draft so far is now stale.
+                    if node == "repair":
+                        extractor = AnswerTextStream()
+                        events.put(("draft_reset", None))
+            result = build_result(question, final, (time.perf_counter() - started) * 1000)
+            if record:
+                _record(result)
+            events.put(("result", result))
+        except Exception as exc:  # pragma: no cover - surfaced to the client
+            logger.exception("streaming answer failed")
+            events.put(("error", str(exc)[:300]))
+        finally:
+            token_sink.reset(reset)
+            events.put((None, None))
+
+    threading.Thread(target=run, daemon=True).start()
+
+    while True:
+        kind, payload = events.get()
+        if kind is None:
+            return
+        yield kind, payload
